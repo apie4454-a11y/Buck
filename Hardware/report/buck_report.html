@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Low-Side Buck Converter: Test Report</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
+  :root { --ink:#1b1f24; --muted:#5b6470; --acc:#0b5cad; --line:#d8dde3; --soft:#f4f6f8; --todo:#b26a00; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.45; margin: 0; background: #fff; }
+  h1 { font-size: 21pt; margin: 0 0 4px; }
+  h2 { font-size: 14pt; color: var(--acc); border-bottom: 1.5px solid var(--line); padding-bottom: 3px; margin: 22px 0 8px; break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 14px 0 6px; break-after: avoid; }
+  p { margin: 6px 0; }
+  .sub { color: var(--muted); font-size: 10.5pt; margin-bottom: 14px; }
+  .meta { display: flex; gap: 22px; flex-wrap: wrap; font-size: 9.5pt; color: var(--muted); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 6px 0; margin-bottom: 8px; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0 10px; font-size: 9.5pt; break-inside: avoid; }
+  th, td { border: 1px solid var(--line); padding: 4px 7px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  figure { margin: 10px 0 14px; break-inside: avoid; }
+  figure img { width: 100%; border: 1px solid var(--line); border-radius: 3px; display: block; }
+  figcaption { font-size: 9pt; color: var(--muted); margin-top: 4px; }
+  figcaption b { color: var(--ink); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; break-inside: avoid; margin: 8px 0 4px; }
+  .pair figure { margin: 0; }
+  .pair img { aspect-ratio: 1.04; object-fit: cover; object-position: top; }
+  .note { background: var(--soft); border-left: 3px solid var(--acc); padding: 6px 10px; margin: 8px 0; font-size: 9.5pt; break-inside: avoid; }
+  .todo { border: 1.5px dashed var(--todo); color: var(--todo); padding: 8px 10px; margin: 8px 0; font-size: 9.5pt; border-radius: 3px; break-inside: avoid; }
+  .settings { font-size: 9pt; color: var(--muted); }
+  ul { margin: 4px 0 6px 18px; padding: 0; }
+  li { margin: 2px 0; }
+  code { font-family: Consolas, monospace; font-size: 9pt; background: var(--soft); padding: 0 3px; border-radius: 2px; }
+  .pb { break-before: page; }
+  video { width: 100%; border: 1px solid var(--line); border-radius: 3px; display: block; background: #000; }
+  .print-only { display: none; }
+  .stack figure { margin: 10px auto 16px; max-width: 150mm; break-inside: avoid; break-before: page; }
+  .stack figure:first-child { break-before: auto; }
+  @media print { .screen-only { display: none; } .print-only { display: block; } }
+</style>
+</head>
+<body>
+
+<h1>Low-Side Buck Converter, 12 V → 5 V at 200 kHz</h1>
+<div class="sub">Breadboard prototype with Arduino Uno PWM and IR2110 gate driver: design, measurement method and test results</div>
+<div class="meta">
+  <span><b>Author:</b> Rizwan Sadik</span>
+  <span><b>Date:</b> 18 October 2026</span>
+  <span><b>Status:</b> open-loop prototype characterised; report complete</span>
+</div>
+
+<h2>1. Objective</h2>
+<p>Build and characterise a non-synchronous buck converter in hardware, following a calculation → simulation → hardware workflow. The goals are to generate the PWM on a microcontroller, drive the power MOSFET through a dedicated gate driver, and measure output voltage, output ripple, efficiency and switching waveforms on real hardware.</p>
+
+<h2>2. Specifications</h2>
+<table>
+  <tr><th>Parameter</th><th class="num">Value</th><th>Note</th></tr>
+  <tr><td>Input voltage V<sub>in</sub></td><td class="num">12 V</td><td>Bench supply</td></tr>
+  <tr><td>Output voltage V<sub>out</sub></td><td class="num">≈ 5 V nominal</td><td>Open loop, set by potentiometer (tested 3.1–6.5 V)</td></tr>
+  <tr><td>Switching frequency f<sub>sw</sub></td><td class="num">200 kHz</td><td>Arduino Timer1, fast PWM</td></tr>
+  <tr><td>Load R<sub>L</sub></td><td class="num">11.2 Ω</td><td>2 × 5.6 Ω / 3 W wirewound in series</td></tr>
+  <tr><td>Output current at 5 V</td><td class="num">≈ 0.45 A</td><td></td></tr>
+  <tr><td>Inductor L</td><td class="num">110 µH</td><td>WE 7447021, 2.5 A</td></tr>
+  <tr><td>Output capacitor C<sub>out</sub></td><td class="num">47 µF / 16 V</td><td>General-purpose electrolytic</td></tr>
+  <tr><td>Input capacitor C<sub>in</sub></td><td class="num">100 µF / 50 V</td><td>Electrolytic</td></tr>
+  <tr><td>Control</td><td class="num">Open loop</td><td>Duty set manually, limited to 5–95 % in firmware</td></tr>
+</table>
+
+<h2>3. Circuit</h2>
+<figure>
+  <img src="img/buck_lowside_schematic.png" alt="Schematic of the low-side buck converter">
+  <figcaption><b>Figure 1.</b> Schematic as built. The MOSFET switches the negative (ground) side; the load and C<sub>out</sub> sit between +12 V and V<sub>out−</sub>, so the output does not share the circuit ground.</figcaption>
+</figure>
+
+<h3>3.1 Topology</h3>
+<p>A <b>low-side (negative-rail) buck</b> was chosen: the N-MOSFET source sits on ground, which allows the IR2110's low-side output to drive the gate directly, with no bootstrap supply. The freewheeling diode returns the inductor current to +12 V during the off-time. The trade-off is that the output is referenced to +12 V: V<sub>out−</sub> sits at about +7 V with respect to ground at 5 V output, which needs care when measuring (Section 5).</p>
+<p>The inductor is placed between the switch node and V<sub>out−</sub>, not on the +12 V side. This confines the switching node to the MOSFET drain, the diode anode and one inductor terminal, while both output terminals stay quiet: V<sub>out+</sub> is the input rail and V<sub>out−</sub> is filtered by L1 and C<sub>out</sub>. With the inductor on the +12 V side the load would sit directly on the switch node, and the whole output would swing by 12 V at 200 kHz.</p>
+<p><b>Effect on the output.</b> The conversion ratio (V<sub>out</sub> ≈ D·V<sub>in</sub>), ripple and efficiency are the same as for the usual high-side buck; the current path is mirrored, not changed. The differences are in how the output is referenced:</p>
+<ul>
+  <li>The output floats at about +7 V to +12 V above ground, so the load cannot share ground with other circuits and must be measured differentially.</li>
+  <li>Input-rail ripple appears equally on both output terminals. It cancels across the load but shows up when V<sub>out−</sub> is probed against ground (Section 5.1).</li>
+  <li>For closed-loop control, a ground-referenced ADC cannot read V<sub>out</sub> directly; a differential amplifier, or sensing V<sub>in</sub> − V<sub>out−</sub>, is needed. A high-side buck avoids this but needs a bootstrap or isolated gate supply.</li>
+</ul>
+
+<h3>3.2 Components</h3>
+<table>
+  <tr><th>Ref.</th><th>Part</th><th>Function</th></tr>
+  <tr><td>Q1</td><td>IRFZ44N, N-MOSFET 55 V, 17.5 mΩ</td><td>Main switch</td></tr>
+  <tr><td>D1</td><td>1N5822, Schottky 40 V / 3 A</td><td>Freewheeling diode</td></tr>
+  <tr><td>L1</td><td>110 µH, 2.5 A (WE 7447021)</td><td>Energy storage, current smoothing</td></tr>
+  <tr><td>C<sub>out</sub></td><td>47 µF / 16 V electrolytic</td><td>Output filter</td></tr>
+  <tr><td>C<sub>in</sub></td><td>100 µF / 50 V electrolytic</td><td>Supplies the pulsed input current locally</td></tr>
+  <tr><td>U1</td><td>IR2110 (low side only)</td><td>Level shift 5 V logic → ≈10–11 V gate drive, 2 A peak</td></tr>
+  <tr><td>R<sub>G</sub></td><td>9 Ω (2 × 18 Ω parallel)</td><td>Limits gate current peaks, damps gate ringing</td></tr>
+  <tr><td>R<sub>GS</sub></td><td>9.4 kΩ (2 × 4.7 kΩ series)</td><td>Holds the MOSFET off when the gate is undriven</td></tr>
+  <tr><td>C2, C3</td><td>100 nF ceramic</td><td>Decoupling at IR2110 V<sub>CC</sub> (pins 3–2) and V<sub>DD</sub> (pins 9–13)</td></tr>
+  <tr><td>RV1</td><td>100 kΩ potentiometer</td><td>Duty set-point, read on Arduino A0</td></tr>
+  <tr><td>R<sub>L</sub></td><td>2 × 5.6 Ω / 3 W in series</td><td>Resistive load, 11.2 Ω</td></tr>
+</table>
+
+<h3>3.3 PWM generation</h3>
+<p>The Arduino Uno's Timer1 runs in fast PWM mode 14 (TOP = ICR1) with no prescaler. With the 16 MHz clock, ICR1 = 79 gives exactly 200 kHz, with 80 counts per period, so the duty moves in 1.25 % steps. The potentiometer is read on A0 every 10 ms and mapped to OCR1A between 5 % and 95 % duty. OCR1A is double-buffered in this mode, so duty changes take effect cleanly at the start of the next period. Output is on pin D9 (OC1A). Source: <code>PWM_200kHz/PWM_200kHz.ino</code>.</p>
+
+<h3>3.4 Hardware</h3>
+<figure>
+  <img src="img/hw_top_annotated.jpg" alt="Annotated top view of the breadboard prototype">
+  <figcaption><b>Figure 2.</b> Breadboard prototype, top view, with the components of Figure 1 marked. The diode sits in a screw terminal because its 1.3 mm leads do not fit the breadboard contacts; note its long connecting wires, which turn out to dominate the switching-loop inductance (Section 7.4).</figcaption>
+</figure>
+
+<h2>4. Design: calculation and simulation</h2>
+<p>The design was first worked out by hand for an ideal (lossless) converter, with a conventional high-side switch; the hardware later used the low-side variant of Section 3.1, which has the same conversion ratio and component stresses.</p>
+<div class="stack">
+  <figure><img src="img/calc_p1.jpg" alt="Hand calculations page 1" style="width:100%"><figcaption><b>Calculation sheet 1.</b> Design notes, page 1: duty cycle, critical inductance for CCM, load current, inductor ripple current.</figcaption></figure>
+  <figure><img src="img/calc_p2.jpg" alt="Hand calculations page 2" style="width:100%"><figcaption><b>Calculation sheet 2.</b> Design notes, page 2: capacitor voltage ripple and device voltage and current ratings.</figcaption></figure>
+</div>
+<h3>4.1 LTspice simulation</h3>
+<p>The design was then simulated in LTspice as a conventional high-side buck with an ideal floating gate source, the same L, C and R values, a 1N5817 Schottky diode model, and small series resistances (C: 10 mΩ, L: 1 mΩ). The gate pulse duty is ≈ 43 % (2.15 µs of 5 µs), slightly above the ideal 41.7 % to compensate for the diode drop.</p>
+<figure style="max-width:620px"><img src="img/ltspice_schematic.png" alt="LTspice schematic"><figcaption><b>Simulation schematic.</b> LTspice model (Buck.asc), 10 ms transient.</figcaption></figure>
+<div class="stack">
+  <figure><img src="img/ltspice_result_1.png" alt="LTspice start-up" style="width:100%"><figcaption><b>Simulation, start-up (0–10 ms).</b> Gate pulses, inductor, capacitor, diode and load currents, load voltage.</figcaption></figure>
+  <figure><img src="img/ltspice_result_2.png" alt="LTspice steady state" style="width:100%"><figcaption><b>Simulation, steady state (zoom).</b> I<sub>L</sub> 380–515 mA, V<sub>out</sub> 5.0083–5.0103 V.</figcaption></figure>
+</div>
+<ul>
+  <li><b>Steady state</b> agrees closely with the hand calculation: ΔI<sub>L</sub> = 0.135 A, peak inductor current 0.515 A, V<sub>out</sub> = 5.009 V with ≈ 2.1 mV ripple.</li>
+  <li><b>Start-up</b>, with the full duty applied at once, overshoots to ≈ 8.5 V and drives the inductor current to ≈ 3.3 A, above the inductor's 2.5 A rating. The hardware avoided this because the firmware starts at 5 % duty and the duty was raised gradually with the potentiometer, acting as a manual soft start. A closed-loop design needs a deliberate soft start.</li>
+  <li>The diode current shows short reverse spikes at each turn-on from charging the Schottky junction capacitance.</li>
+  <li><b>Model limitations:</b> no stray loop inductance and a near-ideal capacitor, so it cannot show the turn-off overshoot or the ESR-dominated ripple seen in hardware. The 1N5817 model (20 V, 1 A) differs from the 1N5822 built (40 V, 3 A); for voltage-stress checks the model should match the real part, since the measured 22 V peak would exceed a 1N5817's rating.</li>
+</ul>
+<h3>4.2 Calculated, simulated and measured at the 5 V design point</h3>
+<table>
+  <tr><th>Quantity</th><th>Calculation</th><th class="num">Calculated</th><th class="num">Simulated</th><th class="num">Measured</th><th>Comment</th></tr>
+  <tr><td>Duty cycle D</td><td>V<sub>out</sub>/V<sub>in</sub></td><td class="num">41.7 %</td><td class="num">≈ 43 %</td><td class="num">≈ 45–49 %</td><td>Higher in practice: diode drop and ≈ 1 Ω series resistance (Section 6.5)</td></tr>
+  <tr><td>Critical inductance L<sub>crit</sub></td><td>(1 − D)·R / (2 f<sub>sw</sub>)</td><td class="num">16.3 µH</td><td class="num">–</td><td class="num">–</td><td>110 µH used, ≈ 6.7 × L<sub>crit</sub>: CCM ensured</td></tr>
+  <tr><td>Load current I<sub>o</sub></td><td>V<sub>out</sub>/R</td><td class="num">0.446 A</td><td class="num">0.447 A</td><td class="num">0.450 A</td><td>Matches</td></tr>
+  <tr><td>Inductor ripple ΔI<sub>L</sub></td><td>(V<sub>in</sub> − V<sub>out</sub>)·D / (L f<sub>sw</sub>)</td><td class="num">0.132 A (29.7 % of I<sub>o</sub>)</td><td class="num">0.135 A</td><td class="num">≈ 0.15 A (est.)</td><td>Slightly higher because the real duty is higher</td></tr>
+  <tr><td>Output ripple ΔV<sub>C</sub></td><td>ΔI<sub>L</sub> / (8 f<sub>sw</sub> C)</td><td class="num">1.75 mV</td><td class="num">≈ 2.1 mV</td><td class="num">≈ 140 mV</td><td><b>≈ 80 × higher</b>: the ideal formula ignores the capacitor's ESR, which dominates (ΔI<sub>L</sub> · ESR, ESR ≈ 0.9 Ω)</td></tr>
+  <tr><td>Switch: blocking voltage</td><td>V<sub>in</sub></td><td class="num">12 V</td><td class="num">≈ 12 V</td><td class="num">≈ 22 V peak</td><td>Turn-off overshoot from stray inductance (Section 7.4); within the 55 V rating</td></tr>
+  <tr><td>Switch: peak current</td><td>I<sub>o</sub> + ΔI<sub>L</sub>/2</td><td class="num">≈ 0.51 A</td><td class="num">0.515 A</td><td class="num">–</td><td>Far below the 49 A rating (not measured; no current shunt)</td></tr>
+  <tr><td>Diode: blocking voltage / peak current</td><td>V<sub>in</sub>; I<sub>o</sub> + ΔI<sub>L</sub>/2</td><td class="num">12 V; ≈ 0.51 A</td><td class="num">12 V; 0.515 A</td><td class="num">≈ 22 V peak</td><td>Within the 40 V / 3 A rating</td></tr>
+</table>
+<div class="note"><b>Comparison summary.</b> Calculation and simulation agree within a few percent. Both predict the operating point and the inductor design well, but two quantities differ substantially in practice: the output ripple, dominated by capacitor ESR rather than capacitance, and the switch and diode voltage, which see a turn-off overshoot well above V<sub>in</sub> from parasitic inductance. Both effects are absent from the ideal calculation and the simulation model, and are exactly what the hardware measurement adds. Adding the measured ESR (≈ 0.9 Ω) and stray inductance (≈ 0.5 µH) to the LTspice model would be the natural next step to validate it against the hardware.</div>
+<p>Further relations used with the measurements in this report:</p>
+<ul>
+  <li>Duty, including diode drop V<sub>F</sub> ≈ 0.45 V: D ≈ (V<sub>out</sub> + V<sub>F</sub>) / (V<sub>in</sub> + V<sub>F</sub>)</li>
+  <li>Inductor ripple current: ΔI<sub>L</sub> = (V<sub>in</sub> − V<sub>out</sub>) · D / (L · f<sub>sw</sub>)</li>
+  <li>Output ripple (ESR-dominated electrolytic): ΔV<sub>out</sub> ≈ ΔI<sub>L</sub> · ESR, plus a capacitive part ΔI<sub>L</sub> / (8 · f<sub>sw</sub> · C<sub>out</sub>) of only ≈ 2 mV here</li>
+  <li>Efficiency: η = V<sub>out</sub><sup>2</sup>/R<sub>L</sub> ÷ (V<sub>in</sub> · I<sub>in</sub>)</li>
+</ul>
+
+<h2 class="pb">5. Test setup and measurement method</h2>
+<table>
+  <tr><th>Instrument</th><th>Use</th></tr>
+  <tr><td>Hameg HM 412 analog oscilloscope, 2 channels</td><td>Waveforms; difference mode (Invert I + I+II) for the floating output</td></tr>
+  <tr><td>Passive probes, 1× setting</td><td>Both channels</td></tr>
+  <tr><td>Korad KD3005P bench supply</td><td>12.00 V input; input current read from its display</td></tr>
+  <tr><td>UNI-T UT89X multimeter</td><td>DC output voltage across the load</td></tr>
+</table>
+<figure>
+  <img src="img/hw_setup_annotated.jpg" alt="Annotated test bench">
+  <figcaption><b>Figure 3.</b> Test bench. The scope shows the switching waveforms in dual mode; the supply reads 12.00 V.</figcaption>
+</figure>
+
+<h3>5.1 Measuring a floating output</h3>
+<p>The scope's ground clip is tied to mains earth. Clipping it to V<sub>out−</sub> would short V<sub>out−</sub> to circuit ground, bypass the MOSFET and put the full 12 V on the load. All probe grounds therefore stay on circuit ground, and the output is measured differentially:</p>
+<ul>
+  <li>CH1 on V<sub>out−</sub> (C<sub>out</sub> − leg), CH2 on V<sub>out+</sub> (C<sub>out</sub> + leg), both ground clips at <b>one</b> common point.</li>
+  <li>Invert I and I+II: the single trace shows CH2 − CH1 = V<sub>out</sub>.</li>
+  <li>DC coupling for the output level; AC coupling for the ripple. AC coupling removes the DC on each channel before the subtraction, so neither channel amplifier overloads at 0.2 V/cm.</li>
+</ul>
+<div class="note"><b>Probing note.</b> A first ripple measurement (V<sub>out−</sub> alone against ground) showed a square step at the switching frequency. It came from the +12 V rail dipping during each on-time, through breadboard and C<sub>in</sub> resistance, not from the output. Measuring differentially, directly at the C<sub>out</sub> leads with a single ground point, removed the step and revealed the expected triangular ripple.</div>
+
+<h2>6. Results: output voltage and ripple</h2>
+<p>All captures at f<sub>sw</sub> = 200 kHz and V<sub>in</sub> = 12.00 V. Scope settings, so the captures can be repeated:</p>
+<table>
+  <tr><th>HM 412 control</th><th>Output voltage (DC level)</th><th>Output ripple</th></tr>
+  <tr><td>CH1 probe tip / ground clip</td><td colspan="2">V<sub>out−</sub> (C<sub>out</sub> − leg) / common GND point</td></tr>
+  <tr><td>CH2 probe tip / ground clip</td><td colspan="2">V<sub>out+</sub> (C<sub>out</sub> + leg) / same common GND point</td></tr>
+  <tr><td>Probe attenuation</td><td colspan="2">1× on both probes</td></tr>
+  <tr><td>Input coupling, CH1 and CH2</td><td><b>DC</b></td><td><b>AC</b></td></tr>
+  <tr><td>AMPL. I and AMPL. II (V/cm)</td><td><b>5 V/cm</b>, both the same</td><td><b>0.2 V/cm</b>, both the same</td></tr>
+  <tr><td>Vertical variable knobs</td><td colspan="2">At the Cal. end stop on both channels</td></tr>
+  <tr><td>Mono/Dual</td><td colspan="2">Mono</td></tr>
+  <tr><td>Alt/Chop (I+II)</td><td colspan="2">Pressed: adds CH1 and CH2</td></tr>
+  <tr><td>Invert I</td><td colspan="2">Pressed: CH1 inverted, so the trace shows CH2 − CH1 = V<sub>out</sub></td></tr>
+  <tr><td>TIMEBASE</td><td colspan="2">1 µs/div, VARIABLE at the Cal. end stop, X-MAGN not pulled</td></tr>
+  <tr><td>Trigger</td><td colspan="2">Source I (CH1), int.; AC/DC trigger-coupling button released; LEVEL adjusted for a stable picture</td></tr>
+</table>
+
+<h3>6.1 Operating point: V<sub>out</sub> ≈ 3.1 V</h3>
+<div class="pair">
+  <figure><img src="img/vout_dc_3V1.jpg" alt="Output voltage 3.13 V"><figcaption><b>Figure 4a.</b> Output voltage, DC: multimeter 3.134 V; supply 12.00 V / 0.096 A.</figcaption></figure>
+  <figure><img src="img/vout_ripple_3V1.jpg" alt="Output ripple at 3.1 V"><figcaption><b>Figure 4b.</b> Output ripple, AC, 0.2 V/cm: ≈ 0.5 div ≈ 0.10 V p-p.</figcaption></figure>
+</div>
+
+<h3>6.2 Operating point: V<sub>out</sub> ≈ 5.0 V (nominal)</h3>
+<div class="pair">
+  <figure><img src="img/vout_dc_5V0.jpg" alt="Output voltage 5.02 V"><figcaption><b>Figure 5a.</b> Output voltage, DC: multimeter 5.020 V; supply 12.00 V / 0.234 A.</figcaption></figure>
+  <figure><img src="img/vout_ripple_5V0.jpg" alt="Output ripple at 5.0 V"><figcaption><b>Figure 5b.</b> Output ripple, AC, 0.2 V/cm: ≈ 0.7 div ≈ 0.14 V p-p (multimeter 5.037 V, 0.236 A).</figcaption></figure>
+</div>
+
+<h3>6.3 Operating point: V<sub>out</sub> ≈ 6.5 V</h3>
+<div class="pair">
+  <figure><img src="img/vout_dc_6V5.jpg" alt="Output voltage 6.53 V"><figcaption><b>Figure 6a.</b> Output voltage, DC: multimeter 6.53 V; supply 12.00 V / 0.389 A.</figcaption></figure>
+  <figure><img src="img/vout_ripple_6V5.jpg" alt="Output ripple at 6.5 V"><figcaption><b>Figure 6b.</b> Output ripple, AC, 0.2 V/cm: ≈ 0.75 div ≈ 0.15 V p-p.</figcaption></figure>
+</div>
+<p>The ripple has the expected triangular shape: it rises while the MOSFET conducts (inductor current rising) and falls during the off-time. The narrow spikes at the corners are switching-edge pickup through the probe ground leads, not part of the ripple.</p>
+
+<h3>6.4 Summary table</h3>
+<table>
+  <tr><th class="num">V<sub>out</sub></th><th class="num">I<sub>out</sub></th><th class="num">P<sub>out</sub></th><th class="num">I<sub>in</sub></th><th class="num">P<sub>in</sub></th><th class="num">η</th><th class="num">D ideal</th><th class="num">D est.*</th><th class="num">ΔI<sub>L</sub></th><th class="num">ΔV<sub>out</sub> meas.</th><th class="num">ESR est.</th></tr>
+  <tr><td class="num">3.135 V</td><td class="num">0.280 A</td><td class="num">0.88 W</td><td class="num">0.096 A</td><td class="num">1.15 W</td><td class="num"><b>76 %</b></td><td class="num">26 %</td><td class="num">29 %</td><td class="num">0.12 A</td><td class="num">≈ 0.10 V</td><td class="num">≈ 0.9 Ω</td></tr>
+  <tr><td class="num">5.037 V</td><td class="num">0.450 A</td><td class="num">2.27 W</td><td class="num">0.236 A</td><td class="num">2.83 W</td><td class="num"><b>80 %</b></td><td class="num">42 %</td><td class="num">49 %</td><td class="num">0.16 A</td><td class="num">≈ 0.14 V</td><td class="num">≈ 0.9 Ω</td></tr>
+  <tr><td class="num">6.53 V</td><td class="num">0.583 A</td><td class="num">3.81 W</td><td class="num">0.389 A</td><td class="num">4.67 W</td><td class="num"><b>82 %</b></td><td class="num">54 %</td><td class="num">64 %</td><td class="num">0.16 A</td><td class="num">≈ 0.15 V</td><td class="num">≈ 0.9 Ω</td></tr>
+</table>
+<p class="settings">* Estimated from the input current: the supply delivers current only during the on-time, so D ≈ (I<sub>in</sub> − I<sub>drv</sub>) / I<sub>out</sub>, with gate-drive current I<sub>drv</sub> ≈ 15 mA assumed. ΔI<sub>L</sub> is calculated with the estimated duty. Ripple read from the photos to ±0.1 div.</p>
+
+<h3>6.5 Observations</h3>
+<ul>
+  <li><b>Efficiency rises with load</b>, 76 → 80 → 82 %. Fixed losses (gate drive ≈ 0.1–0.15 W, switching) take a smaller share as output power grows.</li>
+  <li><b>Output ripple is ESR-dominated.</b> The three points give a consistent ESR of ≈ 0.9 Ω for the 47 µF general-purpose capacitor. The capacitive ripple component is only ≈ 2 mV. A low-ESR or ceramic output capacitor would reduce the ripple substantially.</li>
+  <li><b>Ripple levels off above 5 V</b> because ΔI<sub>L</sub> ∝ (V<sub>in</sub> − V<sub>out</sub>)·D peaks near 50 % duty.</li>
+  <li><b>Required duty exceeds the ideal V<sub>out</sub>/V<sub>in</sub></b>, and the gap grows with current. This points to series resistance in the power path (breadboard contacts, inductor DCR, diode), roughly 1 Ω in total. A soldered layout should reduce it.</li>
+</ul>
+
+<h2 class="pb">7. Results: switching waveforms</h2>
+<p class="settings">Both captures: Dual mode, 5 V/cm on both channels, 2 µs/div, trigger source I, f<sub>sw</sub> = 200 kHz, probes 1×, ground clips on circuit ground.</p>
+
+<h3>7.1 Gate-source and drain-source voltage</h3>
+<div class="pair">
+  <figure><img src="img/vgs_vds_200k.jpg" alt="VGS and VDS"><figcaption><b>Figure 7.</b> CH1 (top) V<sub>GS</sub>, CH2 (bottom) V<sub>DS</sub>. Operating point near 5 V output.</figcaption></figure>
+  <div>
+    <table>
+      <tr><th>Quantity</th><th class="num">Reading</th><th class="num">Value</th></tr>
+      <tr><td>V<sub>GS</sub> high level</td><td class="num">≈ 2.0 div</td><td class="num">≈ 10 V</td></tr>
+      <tr><td>V<sub>DS</sub> off-state plateau</td><td class="num">≈ 2.1 div</td><td class="num">≈ 10.5–11 V</td></tr>
+      <tr><td>V<sub>DS</sub> turn-off peak</td><td class="num">≈ 3.4 div</td><td class="num">≈ 17 V</td></tr>
+      <tr><td>Period</td><td class="num">≈ 2.2–2.5 div</td><td class="num">≈ 4.5–5 µs</td></tr>
+      <tr><td>Gate high time / period</td><td class="num"></td><td class="num">D ≈ 45 %</td></tr>
+    </table>
+    <ul>
+      <li>V<sub>GS</sub> and V<sub>DS</sub> are complementary: gate high, switch on, V<sub>DS</sub> ≈ 0.</li>
+      <li>Ringing appears only on the V<sub>DS</sub> rising edge (turn-off), when the current commutates to the diode and the loop's stray inductance rings with the MOSFET and diode capacitance. Turn-on is clean because the conducting MOSFET clamps the node.</li>
+      <li>Peak ≈ 17 V on this 1× capture (≈ 22 V with a 10× probe, Section 7.4) stays below the IRFZ44N (55 V) and 1N5822 (40 V) ratings.</li>
+    </ul>
+  </div>
+</div>
+<div class="note"><b>Measurement caveat.</b> V<sub>DS</sub> in the off state should sit at V<sub>in</sub> + V<sub>F</sub> ≈ 12.4 V. Figure 7 reads ≈ 10.5–11 V and the zoomed Figure 10 ≈ 11.8 V, so amplitude readings from these photos carry roughly ±1 V (scope calibration, trace width and photo parallax). The gate drive is therefore ≈ 10–11 V. Either level fully enhances the IRFZ44N, whose R<sub>DS(on)</sub> is specified at V<sub>GS</sub> = 10 V.</div>
+
+<h3>7.2 Gate driver: input vs output</h3>
+<div class="pair">
+  <figure><img src="img/driver_in_out_200k.jpg" alt="IR2110 input and output"><figcaption><b>Figure 8.</b> Smaller trace: IR2110 input LIN (Arduino D9); larger trace: output LO. Both on the same zero line.</figcaption></figure>
+  <div>
+    <ul>
+      <li><b>Level shift:</b> input ≈ 1 div (≈ 5 V logic), output ≈ 2 div (≈ 10 V on the scope; ≈ 10–11 V within the reading accuracy noted above). The IR2110 converts the 5 V PWM into a gate drive referenced to its 12 V V<sub>CC</sub>.</li>
+      <li><b>Timing:</b> the output follows the input pulse for pulse. This capture was taken at a lower duty (≈ 20 %) than Figure 7.</li>
+      <li><b>Propagation delay:</b> the IR2110's datasheet delay is ≈ 100–150 ns, under 0.1 div at 2 µs/div, so it is not resolvable here; see the zoomed capture in Section 7.3.</li>
+    </ul>
+  </div>
+</div>
+<h3>7.3 Gate driver propagation delay (zoomed)</h3>
+<p class="settings">Dual mode, CH1 = IR2110 input (LIN), CH2 = output (LO), 5 V/cm both, 2 µs/div with X-MAGN ×5 pulled: <b>0.4 µs/div</b>.</p>
+<div class="pair">
+  <figure><img src="img/driver_delay_zoom.jpg" alt="Driver delay, zoomed"><figcaption><b>Figure 9.</b> Lower trace: input (≈ 5 V); upper trace: output (≈ 10 V). The output edges lag the input edges.</figcaption></figure>
+  <div>
+    <table>
+      <tr><th>Quantity</th><th class="num">Reading</th><th class="num">Measured</th><th class="num">Datasheet (typ.)</th></tr>
+      <tr><td>Turn-on delay</td><td class="num">≈ 0.4 div</td><td class="num">≈ 160 ns</td><td class="num">≈ 120 ns</td></tr>
+      <tr><td>Turn-off delay</td><td class="num">≈ 0.35 div</td><td class="num">≈ 140 ns</td><td class="num">≈ 95 ns</td></tr>
+    </table>
+    <ul>
+      <li>Measured delays are close to the datasheet values. They read somewhat longer because of the ±0.1 div (±40 ns) reading resolution, the gate-loaded output edge measured at mid-swing, and V<sub>CC</sub> = 12 V instead of the datasheet's 15 V.</li>
+      <li>Small ringing on the output after each edge comes from the gate loop: driver, 9 Ω gate resistor, gate capacitance and wiring.</li>
+    </ul>
+  </div>
+</div>
+
+<h3>7.4 Turn-off transient of V<sub>DS</sub> (zoomed)</h3>
+<p class="settings">Mono, CH2 = V<sub>DS</sub>, 5 V/cm, 2 µs/div with X-MAGN ×5 pulled: <b>0.4 µs/div</b>; probe 1×, ground clip elsewhere on the board.</p>
+<div class="pair">
+  <figure><img src="img/vds_turnoff_zoom.jpg" alt="VDS turn-off, zoomed"><figcaption><b>Figure 10.</b> One off-interval of V<sub>DS</sub>: overshoot and damped ringing at turn-off, clean turn-on at the right.</figcaption></figure>
+  <div>
+    <table>
+      <tr><th>Quantity</th><th class="num">Reading</th><th class="num">Value</th></tr>
+      <tr><td>Off-state plateau</td><td class="num">≈ 2.35 div</td><td class="num">≈ 11.8 V</td></tr>
+      <tr><td>First peak</td><td class="num">≈ 3.35 div</td><td class="num">≈ 17 V</td></tr>
+      <tr><td>Overshoot</td><td class="num">≈ 1 div</td><td class="num">≈ 5 V (≈ 40 %)</td></tr>
+      <tr><td>Ringing period</td><td class="num">≈ 0.35 div</td><td class="num">≈ 0.14 µs (f ≈ 7 MHz)</td></tr>
+      <tr><td>Settling</td><td class="num">≈ 6–8 cycles</td><td class="num">≈ 0.8–0.9 µs</td></tr>
+    </table>
+    <ul>
+      <li>The overshoot is the stray loop inductance (C<sub>in</sub> → D1 → Q1) reacting to the fast current commutation, V = L·di/dt. The ringing is that inductance resonating with the MOSFET output capacitance and diode junction capacitance (≈ 500 pF together).</li>
+      <li>The 1× probe limits this measurement; the 10× repeat below gives the more reliable values.</li>
+    </ul>
+  </div>
+</div>
+<h4 style="margin:12px 0 6px">Repeat with a 10× probe</h4>
+<p class="settings">Same timebase (0.4 µs/div), probe at <b>10×</b> and compensated on the scope's 0.2 V<sub>pp</sub> calibrator (flat tops, 0.2 V reading confirmed), AMPL at 1 V/cm (10 V/div at the tip), ground clip moved to the breadboard hole next to the MOSFET source.</p>
+<div class="pair">
+  <figure><img src="img/vds_turnoff_zoom_10x.jpg" alt="VDS turn-off with 10x probe"><figcaption><b>Figure 11.</b> V<sub>DS</sub> turn-off with the compensated 10× probe: higher peak and longer ringing than Figure 10.</figcaption></figure>
+  <div>
+    <table>
+      <tr><th>Quantity</th><th class="num">1× (Fig. 10)</th><th class="num">10× (Fig. 11)</th></tr>
+      <tr><td>Off-state plateau</td><td class="num">≈ 11.8 V</td><td class="num">≈ 11 V</td></tr>
+      <tr><td>First peak</td><td class="num">≈ 17 V</td><td class="num"><b>≈ 22 V</b></td></tr>
+      <tr><td>Overshoot</td><td class="num">≈ 5 V</td><td class="num"><b>≈ 11 V</b></td></tr>
+      <tr><td>Ringing frequency</td><td class="num">≈ 7 MHz</td><td class="num">≈ 8 MHz</td></tr>
+      <tr><td>Cycles to settle</td><td class="num">≈ 6–8</td><td class="num">≈ 10–12</td></tr>
+    </table>
+    <ul>
+      <li><b>The 1× probe understated the transient.</b> Its ≈ 100 pF cable capacitance and few-MHz bandwidth loaded the node, damping the ringing and reducing the peak.</li>
+      <li><b>The ringing is a real circuit effect.</b> Its frequency barely changed between the probes, so it is set by the circuit's stray loop inductance and the MOSFET and diode capacitance, not by the probe.</li>
+      <li>With the low-voltage capacitance of MOSFET and diode at ≈ 0.5–1 nF, 8 MHz corresponds to a loop inductance of roughly <b>0.4–0.8 µH</b>. The main contributor is visible in Figure 2: D1 is connected through two jumper wires of several tens of centimetres to its screw terminal off the board. A wire loop of that size has an inductance of the order of 0.5 µH, consistent with the estimate.</li>
+      <li>The 22 V peak remains below the diode's 40 V rating, but with less margin than the 1× measurement suggested; the overshoot will scale up with a higher input voltage.</li>
+    </ul>
+  </div>
+</div>
+<div class="note"><b>Follow-up.</b> Reduce the loop inductance: first mount D1 directly next to Q1 instead of on flying leads, then a 100 nF ceramic directly from the D1 cathode to the Q1 source, and ultimately a compact perfboard layout. An RC snubber across drain–source (≈ 100 Ω + 1 nF) would damp the remaining ringing. Repeat Figure 11 after each change for comparison.</div>
+<h3>7.5 Output voltage adjustment with the potentiometer (video)</h3>
+<p>Turning RV1 changes the duty cycle (5–95 % in firmware) and with it the output voltage, as quantified by the three operating points in Section 6.</p>
+<figure class="screen-only" style="max-width:560px"><video src="img/IMG_2088.mp4" controls muted playsinline preload="metadata"></video><figcaption><b>Video 1.</b> Output voltage in difference mode on the HM 412 and on the multimeter, moving up and down as the potentiometer (out of frame) is turned (<code>img/IMG_2088.mp4</code>).</figcaption></figure>
+<div class="note print-only">A video of the potentiometer sweep (output voltage on the scope and multimeter) is provided with this report as <code>img/IMG_2088.mp4</code>; open <code>buck_report.html</code> in a browser to play it inline.</div>
+
+<h2>8. Conclusions</h2>
+<ul>
+  <li><b>A working low-side buck converter</b> was built on a breadboard and characterised from 12 V input at 200 kHz, open loop. The output was adjusted from 3.1 V to 6.5 V with the potentiometer; the Arduino Timer1 PWM and the IR2110 low-side driver operated reliably throughout.</li>
+  <li><b>Efficiency of 76–82 %</b> was measured, 80 % at the 5 V / 0.45 A design point, rising with load as fixed losses (gate drive, switching) take a smaller share of the output power.</li>
+  <li><b>Output ripple of 0.10–0.15 V p-p</b> follows the triangular inductor ripple and is dominated by the output capacitor's ESR, consistently estimated at ≈ 0.9 Ω. The capacitive component is only ≈ 2 mV, so a low-ESR or ceramic output capacitor is the most effective improvement.</li>
+  <li><b>The required duty exceeds the ideal V<sub>out</sub>/V<sub>in</sub></b>, increasingly with load, indicating roughly 1 Ω of series resistance in the breadboard power path.</li>
+  <li><b>Switching behaviour is as expected:</b> complementary V<sub>GS</sub>/V<sub>DS</sub>, a clean turn-on, and a turn-off overshoot with damped ringing at ≈ 8 MHz. Measured with a compensated 10× probe the peak is ≈ 22 V (≈ 11 V overshoot); the initial 1× measurement understated it at ≈ 17 V. This is within the 55 V MOSFET and 40 V diode ratings, and points to ≈ 0.4–0.8 µH of stray loop inductance, mostly in the breadboard and diode leads. The IR2110 shifts the 5 V logic to a ≈ 10–11 V gate drive with ≈ 140–160 ns delay, close to its datasheet values.</li>
+  <li><b>Measurement method matters for a floating output.</b> Differential measurement with the scope's Invert and I+II functions, probing at the C<sub>out</sub> terminals with a single ground point, was necessary to separate true output ripple from input-rail and ground artefacts.</li>
+  <li><b>Limitations:</b> amplitudes and times are read from photos of an analog scope (±0.1 div, roughly ±1 V on switching waveforms); input current is from the supply's display; the loop-inductance figure is an estimate that depends on the assumed MOSFET and diode capacitance.</li>
+</ul>
+
+<h2>9. Next steps</h2>
+<ul>
+  <li>Closed-loop voltage control: ADC feedback (via a differential sense stage, or by changing to a high-side buck with bootstrap supply) and a digital PI/Type-III compensator designed in Simulink.</li>
+  <li>Transfer the power stage to perfboard to reduce loop inductance (ringing) and series resistance (efficiency); add a 100 nF ceramic at the D1–Q1 loop and evaluate an RC snubber.</li>
+  <li>Add a 0.1 Ω current shunt in the MOSFET source for current waveforms.</li>
+</ul>
+
+</body>
+</html>

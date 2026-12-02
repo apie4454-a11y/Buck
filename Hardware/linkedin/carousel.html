@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Buck Converter Carousel</title>
+<style>
+  @page { size: 1080px 1350px; margin: 0; }
+  :root { --ink:#14181d; --muted:#5b6470; --acc:#0b5cad; --soft:#eef3f9; --warn:#b4471f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: var(--ink); }
+  .slide { width: 1080px; height: 1350px; padding: 72px 72px 60px; position: relative; overflow: hidden; break-after: page; display: flex; flex-direction: column; }
+  .slide:last-child { break-after: auto; }
+  .kicker { font-size: 26px; font-weight: 700; color: var(--acc); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 14px; }
+  h1 { font-size: 66px; line-height: 1.08; margin: 0 0 20px; }
+  h2 { font-size: 52px; line-height: 1.12; margin: 0 0 24px; }
+  p { font-size: 30px; line-height: 1.4; margin: 0 0 18px; color: #2a3038; }
+  .big { font-size: 34px; }
+  .img { flex: 1; min-height: 0; margin: 10px 0 18px; border-radius: 14px; overflow: hidden; border: 1px solid #dde3ea; background: #f6f7f8; }
+  .img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .img.contain img { object-fit: contain; background: #fff; }
+  .foot { position: absolute; left: 72px; right: 72px; bottom: 34px; display: flex; justify-content: space-between; font-size: 22px; color: var(--muted); }
+  .num { font-weight: 700; color: var(--acc); }
+  table { width: 100%; border-collapse: collapse; font-size: 33px; margin: 10px 0 30px; }
+  th, td { padding: 20px 14px; border-bottom: 1px solid #dde3ea; text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 27px; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  td.hl { color: var(--warn); font-weight: 700; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin: 8px 0 22px; }
+  .stat { background: var(--soft); border-radius: 14px; padding: 30px 24px; }
+  .stat b { display: block; font-size: 64px; color: var(--acc); line-height: 1.05; }
+  .stat span { font-size: 26px; color: var(--muted); }
+  .callout { background: var(--soft); border-left: 8px solid var(--acc); border-radius: 10px; padding: 22px 26px; font-size: 29px; line-height: 1.4; margin-top: auto; }
+  .flow { display: flex; align-items: center; gap: 16px; margin: 10px 0 26px; font-size: 30px; font-weight: 700; }
+  .flow span { background: var(--soft); color: var(--acc); padding: 14px 22px; border-radius: 40px; }
+  .flow i { font-style: normal; color: var(--muted); }
+  ul { margin: 0 0 10px 0; padding-left: 34px; }
+  li { font-size: 30px; line-height: 1.4; margin-bottom: 12px; color: #2a3038; }
+</style>
+</head>
+<body>
+
+<!-- 1. Title -->
+<section class="slide">
+  <div class="kicker">Hands-on power electronics · Part 1</div>
+  <h1>12 V → 5 V buck converter at 200 kHz: calculation, simulation, hardware</h1>
+  <p class="big">Arduino PWM, IR2110 gate driver, a breadboard, and a 1970s Hameg HM 412 oscilloscope.</p>
+  <div class="img"><img src="img/bench.jpg" alt="Test bench" style="object-position:top"></div>
+</section>
+
+<!-- 2. The build -->
+<section class="slide">
+  <div class="kicker">The build</div>
+  <h2>Low-side buck, open loop</h2>
+  <p>IRFZ44N switch, 1N5822 Schottky, 110 µH inductor, 47 µF, 11.2 Ω load. IR2110 gate driver. Timer1 PWM at 200 kHz on an Arduino Uno, duty set with a potentiometer.</p>
+  <div class="img"><img src="img/board.jpg" alt="Breadboard prototype"></div>
+  <div class="callout">Low-side switch: no bootstrap supply needed, but the output floats about 7 V above ground, which shapes every measurement.</div>
+</section>
+
+<!-- 3. Results -->
+<section class="slide">
+  <div class="kicker">Results</div>
+  <h2>Theory and hardware agree where they should</h2>
+  <div class="flow"><span>Hand calculation</span><i>→</i><span>LTspice</span><i>→</i><span>Hardware</span></div>
+  <table>
+    <tr><th>At 5 V / 0.45 A</th><th class="n">Calc.</th><th class="n">Sim.</th><th class="n">Measured</th></tr>
+    <tr><td>Duty cycle</td><td class="n">41.7 %</td><td class="n">43 %</td><td class="n">≈ 47 %</td></tr>
+    <tr><td>Inductor ripple</td><td class="n">0.132 A</td><td class="n">0.135 A</td><td class="n">≈ 0.15 A</td></tr>
+    <tr><td>Output ripple</td><td class="n">1.75 mV</td><td class="n">2.1 mV</td><td class="n hl">140 mV</td></tr>
+    <tr><td>Switch voltage</td><td class="n">12 V</td><td class="n">12 V</td><td class="n hl">22 V peak</td></tr>
+  </table>
+  <p style="font-size:28px;color:var(--muted);margin:0 0 10px">Measured efficiency</p>
+  <div class="stats">
+    <div class="stat"><b>76 %</b><span>at 3.1 V out</span></div>
+    <div class="stat"><b>80 %</b><span>at 5.0 V out</span></div>
+    <div class="stat"><b>82 %</b><span>at 6.5 V out</span></div>
+  </div>
+  <div class="callout">Red: the two quantities where the hardware departs from the ideal model.</div>
+</section>
+
+<!-- 4. Finding: ESR -->
+<section class="slide">
+  <div class="kicker">Finding 1: output ripple</div>
+  <h2>Output ripple 80× above the ideal-capacitor value</h2>
+  <p>ΔI<sub>L</sub>/(8·f·C) predicts 1.75 mV. The scope showed a clean triangle of ≈ 140 mV.</p>
+  <div class="img"><img src="../report/img/vout_ripple_5V0.jpg" alt="Output ripple"></div>
+  <div class="callout">The general-purpose electrolytic's <b>ESR (≈ 0.9 Ω)</b> dominates, not its capacitance. Ripple ≈ ΔI<sub>L</sub> × ESR.</div>
+</section>
+
+<!-- 5. Finding: ringing -->
+<section class="slide">
+  <div class="kicker">Finding 2: switching overshoot</div>
+  <h2>22 V turn-off peak on a 12 V switch node</h2>
+  <p>Measured with a compensated 10× probe and short ground: 22 V peak, ≈ 8 MHz ringing. A 1× probe understated the peak at 17 V.</p>
+  <div class="img"><img src="../report/img/vds_turnoff_zoom_10x.jpg" alt="Turn-off ringing"></div>
+  <div class="callout">Cause: ≈ 0.5 µH of stray inductance, mostly the diode's long flying leads. Layout matters even at 12 V.</div>
+</section>
+
+<!-- 6. Takeaways + next -->
+<section class="slide">
+  <div class="kicker">Conclusions</div>
+  <h2>Conclusions and next step</h2>
+  <ul>
+    <li><b>Ideal models predict the operating point</b>, not ESR ripple or switching overshoot.</li>
+    <li><b>A floating output requires differential measurement:</b> scope invert + add, one ground point, probing at the output capacitor.</li>
+    <li><b>Probe choice affects switching measurements.</b> 1× vs 10× changed the measured peak by 5 V.</li>
+    <li><b>Hot-loop layout sets the overshoot:</b> input capacitor, diode and switch must sit side by side.</li>
+  </ul>
+  <div class="img"><img src="../report/img/vgs_vds_200k.jpg" alt="Gate and drain waveforms"></div>
+  <div class="callout" style="margin-top:0"><b>Next:</b> closed-loop voltage control with a digital compensator designed in Simulink.</div>
+</section>
+
+</body>
+</html>
